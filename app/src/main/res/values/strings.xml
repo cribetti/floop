@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name">Floop</string>
+    <string name="run_on_gpu">Run GPU</string>
+    <string name="reset_view">Reset</string>
+    <string name="view_glsl">GLSL</string>
+    <string name="toggle_editor">Code</string>
+    <string name="help_docs">Stdlib</string>
+    <string name="close_editor">Done</string>
+    <string name="editor_hint"># Try: koch_snowflake(7), cantor(7), julia(), mandelbrot()…</string>
+    <string name="editor_title">FLOOP • GPU CODE</string>
+    <string name="gpu_initializing">GPU • Initializing…</string>
+</resources>

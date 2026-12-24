@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Main Mandelbrot cardioid (~10% enlarged, left tip anchored at x=18) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M82.8,54.0L83.1,53.9L83.8,53.6L84.8,52.7L85.8,51.0L86.4,48.7L86.2,45.8L85.1,42.6L82.8,39.6L79.4,37.1L75.2,35.6L70.4,35.4L65.4,36.6L60.9,39.3L57.2,43.4L54.8,48.4L54.0,54.0L54.8,59.6L57.2,64.6L60.9,68.7L65.4,71.4L70.4,72.6L75.2,72.4L79.4,70.9L82.8,68.4L85.1,65.4L86.2,62.2L86.4,59.3L85.8,57.0L84.8,55.3L83.8,54.4L83.1,54.1Z" />
+
+    <!-- Period-2 bulb -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M39.6,54.0A7.2,7.2 0 1,0 54.0,54.0A7.2,7.2 0 1,0 39.6,54.0Z" />
+
+    <!-- Top & bottom period-3 bulbs -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M69.3,32.6A2.7,2.7 0 1,0 74.7,32.6A2.7,2.7 0 1,0 69.3,32.6Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M69.3,75.4A2.7,2.7 0 1,0 74.7,75.4A2.7,2.7 0 1,0 69.3,75.4Z" />
+
+    <!-- Period-4 bulb + western spike -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M36.0,54.0A1.9,1.9 0 1,0 39.7,54.0A1.9,1.9 0 1,0 36.0,54.0Z" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M18.0,54.0L36.5,54.0"
+        android:strokeWidth="1.2"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round" />
+</vector>

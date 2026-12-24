@@ -1,0 +1,266 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/rootContainer"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/floop_bg">
+
+    <!-- 100% Full-Screen Edge-to-Edge OpenGL ES 3.0 GPU Fractal Canvas -->
+    <com.ribetti.floop.gpu.FloopSurfaceView
+        android:id="@+id/floopSurfaceView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <!-- Floating Top HUD Bar (GPU telemetry + quick Reset / Code) -->
+    <LinearLayout
+        android:id="@+id/topHudBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="12dp"
+        android:paddingTop="12dp"
+        android:paddingBottom="8dp">
+
+        <TextView
+            android:id="@+id/gpuHudText"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:background="@drawable/bg_glass_pill"
+            android:ellipsize="end"
+            android:fontFamily="monospace"
+            android:maxLines="2"
+            android:minLines="2"
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="7dp"
+            android:text="@string/gpu_initializing"
+            android:textColor="@color/floop_text_primary"
+            android:textSize="11sp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/resetViewButton"
+            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+            android:layout_width="wrap_content"
+            android:layout_height="36dp"
+            android:layout_marginStart="8dp"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:minWidth="0dp"
+            android:paddingHorizontal="12dp"
+            android:text="@string/reset_view"
+            android:textAllCaps="false"
+            android:textColor="@color/floop_text_primary"
+            android:textSize="12sp"
+            app:backgroundTint="@color/floop_hud_bg"
+            app:cornerRadius="18dp"
+            app:strokeColor="@color/floop_accent_secondary" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/toggleEditorButton"
+            android:layout_width="wrap_content"
+            android:layout_height="36dp"
+            android:layout_marginStart="6dp"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:minWidth="0dp"
+            android:paddingHorizontal="14dp"
+            android:text="@string/toggle_editor"
+            android:textAllCaps="false"
+            android:textColor="@color/white"
+            android:textSize="12sp"
+            app:backgroundTint="@color/floop_accent"
+            app:cornerRadius="18dp" />
+    </LinearLayout>
+
+    <!-- Floating Bottom Bars (Palette Strip + Fractal Strip, hidden when editor is open) -->
+    <LinearLayout
+        android:id="@+id/bottomPresetBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:orientation="vertical"
+        android:paddingHorizontal="10dp"
+        android:paddingBottom="12dp">
+
+        <!-- Color Palette Strip (right above the fractal preset bar) -->
+        <HorizontalScrollView
+            android:id="@+id/paletteScrollView"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="6dp"
+            android:background="@drawable/bg_glass_pill"
+            android:paddingHorizontal="8dp"
+            android:paddingVertical="3dp"
+            android:scrollbars="none">
+
+            <com.google.android.material.chip.ChipGroup
+                android:id="@+id/paletteChipGroup"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                app:selectionRequired="true"
+                app:singleLine="true"
+                app:singleSelection="true" />
+        </HorizontalScrollView>
+
+        <!-- Fractal Selection Strip -->
+        <HorizontalScrollView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_glass_pill"
+            android:paddingHorizontal="8dp"
+            android:paddingVertical="4dp"
+            android:scrollbars="none">
+
+            <com.google.android.material.chip.ChipGroup
+                android:id="@+id/presetChipGroup"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                app:selectionRequired="true"
+                app:singleLine="true"
+                app:singleSelection="true" />
+        </HorizontalScrollView>
+    </LinearLayout>
+
+    <!-- Floating Translucent Floop Code Editor Overlay (shifts above IME keyboard) -->
+    <LinearLayout
+        android:id="@+id/editorPanel"
+        android:layout_width="match_parent"
+        android:layout_height="290dp"
+        android:layout_gravity="bottom"
+        android:background="@drawable/bg_editor_sheet"
+        android:clickable="true"
+        android:focusable="true"
+        android:orientation="vertical"
+        android:paddingHorizontal="12dp"
+        android:paddingTop="10dp"
+        android:paddingBottom="10dp"
+        android:visibility="gone">
+
+        <!-- Editor Header -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingBottom="6dp">
+
+            <TextView
+                android:id="@+id/editorTitle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:fontFamily="monospace"
+                android:text="@string/editor_title"
+                android:textColor="@color/floop_accent_secondary"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/helpButton"
+                style="@style/Widget.MaterialComponents.Button.TextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minWidth="0dp"
+                android:paddingHorizontal="10dp"
+                android:text="@string/help_docs"
+                android:textAllCaps="false"
+                android:textColor="@color/floop_text_secondary"
+                android:textSize="12sp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/inspectGlslButton"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:layout_marginStart="4dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minWidth="0dp"
+                android:paddingHorizontal="10dp"
+                android:text="@string/view_glsl"
+                android:textAllCaps="false"
+                android:textColor="@color/floop_accent_secondary"
+                android:textSize="12sp"
+                app:cornerRadius="14dp"
+                app:strokeColor="@color/floop_accent_secondary" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/closeEditorButton"
+                style="@style/Widget.MaterialComponents.Button.TextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:layout_marginStart="4dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minWidth="0dp"
+                android:paddingHorizontal="10dp"
+                android:text="@string/close_editor"
+                android:textAllCaps="false"
+                android:textColor="@color/floop_text_primary"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <!-- Compile / GPU Diagnostics Banner -->
+        <TextView
+            android:id="@+id/errorBanner"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="6dp"
+            android:background="@color/floop_error_bg"
+            android:fontFamily="monospace"
+            android:maxLines="4"
+            android:padding="8dp"
+            android:textColor="@color/floop_error_text"
+            android:textSize="11sp"
+            android:visibility="gone" />
+
+        <!-- Floop Source Code Editor -->
+        <EditText
+            android:id="@+id/codeEditor"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:background="@color/floop_editor_bg"
+            android:fontFamily="monospace"
+            android:gravity="top|start"
+            android:hint="@string/editor_hint"
+            android:imeOptions="flagNoExtractUi|flagNoFullscreen"
+            android:importantForAutofill="no"
+            android:inputType="textMultiLine|textNoSuggestions|textVisiblePassword"
+            android:lineSpacingMultiplier="1.22"
+            android:overScrollMode="always"
+            android:padding="10dp"
+            android:scrollHorizontally="false"
+            android:scrollbars="vertical"
+            android:singleLine="false"
+            android:textColor="@color/floop_text_primary"
+            android:textColorHint="@color/floop_text_secondary"
+            android:textSize="13sp" />
+
+        <!-- Run Button Row -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="end|center_vertical"
+            android:orientation="horizontal"
+            android:paddingTop="8dp">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/runGpuButton"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:paddingHorizontal="20dp"
+                android:text="@string/run_on_gpu"
+                android:textAllCaps="false"
+                android:textColor="@color/white"
+                app:backgroundTint="@color/floop_accent"
+                app:cornerRadius="18dp" />
+        </LinearLayout>
+    </LinearLayout>
+
+</FrameLayout>
