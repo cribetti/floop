@@ -312,7 +312,12 @@ class FloopCompilerTest {
 
     @Test
     fun deepViewPreservesFull64BitDoubleCoordinates() {
-        val compiled = (FloopCompiler.compile(FractalPresets.byId("mandelbrot_deep").source) as CompileResult.Success).program
+        val deepSource = """
+            view -0.74364388703715 0.13182590420533 0.000025
+            mandelbrot(384)
+            palette inferno
+        """.trimIndent()
+        val compiled = (FloopCompiler.compile(deepSource) as CompileResult.Success).program
         assertEquals(-0.74364388703715, compiled.viewConfig.centerX, 1e-14)
         assertEquals(0.13182590420533, compiled.viewConfig.centerY, 1e-14)
         assertEquals(0.000025, compiled.viewConfig.spanY, 1e-14)
@@ -321,12 +326,21 @@ class FloopCompilerTest {
     @Test
     fun juliaExplorerShadersAreValidGlsl300Es() {
         for (palette in PaletteKind.entries) {
-            val juliaShader = JuliaExplorerShaders.buildJuliaFragmentShader(palette, 128)
+            val juliaShader = JuliaExplorerShaders.buildJuliaFragmentShader(palette, FloopStdlib.DEFAULT_ITERATIONS)
             assertTrue(juliaShader.startsWith("#version 300 es\n"))
             assertTrue(juliaShader.contains("uniform vec2 u_juliaC;"))
             assertTrue(juliaShader.contains("out vec4 fragColor;"))
             assertEquals(juliaShader.count { it == '{' }, juliaShader.count { it == '}' })
             assertEquals(juliaShader.count { it == '(' }, juliaShader.count { it == ')' })
+
+            val juliaDf64Shader = JuliaExplorerShaders.buildJuliaDf64FragmentShader(palette, FloopStdlib.DEFAULT_ITERATIONS)
+            assertTrue(juliaDf64Shader.startsWith("#version 300 es\n"))
+            assertTrue(juliaDf64Shader.contains("uniform float u_one;"))
+            assertTrue(juliaDf64Shader.contains("uniform vec2 u_juliaCX;"))
+            assertTrue(juliaDf64Shader.contains("uniform vec2 u_juliaCY;"))
+            assertTrue(juliaDf64Shader.contains("out vec4 fragColor;"))
+            assertEquals(juliaDf64Shader.count { it == '{' }, juliaDf64Shader.count { it == '}' })
+            assertEquals(juliaDf64Shader.count { it == '(' }, juliaDf64Shader.count { it == ')' })
         }
 
         val fp32Silhouette = JuliaExplorerShaders.buildMandelbrotSilhouetteFp32Shader()

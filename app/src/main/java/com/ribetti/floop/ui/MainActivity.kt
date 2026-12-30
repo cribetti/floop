@@ -25,6 +25,7 @@ import com.ribetti.floop.R
 import com.ribetti.floop.gpu.FloopGpuRenderer
 import com.ribetti.floop.gpu.FloopSurfaceView
 import com.ribetti.floop.gpu.GpuStats
+import com.ribetti.floop.gpu.JuliaExplorerMode
 import com.ribetti.floop.gpu.JuliaExplorerShaders
 import com.ribetti.floop.lang.CompileResult
 import com.ribetti.floop.lang.CompiledProgram
@@ -47,13 +48,17 @@ class MainActivity : AppCompatActivity() {
     private lateinit var presetChipGroup: ChipGroup
     private lateinit var paletteChipGroup: ChipGroup
     private lateinit var paletteScrollView: HorizontalScrollView
+    private lateinit var juliaModeBar: View
+    private lateinit var juliaModeChipGroup: ChipGroup
     private val paletteChips = mutableMapOf<PaletteKind, Chip>()
+    private val juliaModeChips = mutableMapOf<JuliaExplorerMode, Chip>()
 
     private var lastCompiled: CompiledProgram? = null
     private var editorVisible = false
     private var hudVisible = true
     private var isJuliaExplorerActive = false
-    private var lastJuliaSpanY = FloopGpuRenderer.MANDEL_DEFAULT_SPAN_Y
+    private var currentJuliaExplorerMode = JuliaExplorerMode.PICK_MANDELBROT
+    private var lastMandelSpanY = FloopGpuRenderer.MANDEL_DEFAULT_SPAN_Y
 
     private val juliaCallRegex = Regex(
         """^([ \t]*julia\s*\(\s*\(\s*)([-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)\s*,\s*([-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)(\s*\).*)$"""
@@ -77,6 +82,8 @@ class MainActivity : AppCompatActivity() {
         presetChipGroup = findViewById(R.id.presetChipGroup)
         paletteChipGroup = findViewById(R.id.paletteChipGroup)
         paletteScrollView = findViewById(R.id.paletteScrollView)
+        juliaModeBar = findViewById(R.id.juliaModeBar)
+        juliaModeChipGroup = findViewById(R.id.juliaModeChipGroup)
 
         applyFloatingOverlayInsets()
 
@@ -110,6 +117,7 @@ class MainActivity : AppCompatActivity() {
             setEditorVisible(false)
         }
 
+        populateJuliaModeChips()
         populatePaletteChips()
         populatePresetChips()
         selectPreset(FractalPresets.byId("mandelbrot"))
@@ -208,7 +216,7 @@ class MainActivity : AppCompatActivity() {
             setEditorVisible(false)
             return
         }
-        if (isJuliaExplorerActive) {
+        if (isJuliaExplorerActive && currentJuliaExplorerMode == JuliaExplorerMode.PICK_MANDELBROT) {
             return
         }
         toggleHudVisibility()
@@ -347,6 +355,48 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun populateJuliaModeChips() {
+        val chipBg = ContextCompat.getColor(this, R.color.floop_chip_bg)
+        val chipSelected = ContextCompat.getColor(this, R.color.floop_chip_selected)
+        val textPrimary = ContextCompat.getColor(this, R.color.floop_text_primary)
+
+        val bgStateList = ColorStateList(
+            arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+            intArrayOf(chipSelected, chipBg),
+        )
+
+        val items = listOf(
+            JuliaExplorerMode.PICK_MANDELBROT to "Pick c (Silhouette)",
+            JuliaExplorerMode.ZOOM_JULIA to "Zoom Julia",
+        )
+        items.forEach { (mode, label) ->
+            val chip = Chip(this).apply {
+                id = View.generateViewId()
+                text = label
+                isCheckable = true
+                isChecked = (mode == JuliaExplorerMode.PICK_MANDELBROT)
+                chipBackgroundColor = bgStateList
+                setTextColor(textPrimary)
+                setOnClickListener { switchJuliaExplorerMode(mode) }
+            }
+            juliaModeChips[mode] = chip
+            juliaModeChipGroup.addView(chip)
+        }
+    }
+
+    private fun switchJuliaExplorerMode(mode: JuliaExplorerMode) {
+        currentJuliaExplorerMode = mode
+        syncJuliaModeSelection(mode)
+        surfaceView.setJuliaExplorerMode(mode)
+    }
+
+    private fun syncJuliaModeSelection(mode: JuliaExplorerMode) {
+        val chip = juliaModeChips[mode] ?: return
+        if (!chip.isChecked) {
+            juliaModeChipGroup.check(chip.id)
+        }
+    }
+
     private fun populatePresetChips() {
         val chipBg = ContextCompat.getColor(this, R.color.floop_chip_bg)
         val chipSelected = ContextCompat.getColor(this, R.color.floop_chip_selected)
@@ -373,6 +423,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun selectPreset(preset: FractalPreset) {
         isJuliaExplorerActive = (preset.id == "julia")
+        if (isJuliaExplorerActive) {
+            currentJuliaExplorerMode = JuliaExplorerMode.PICK_MANDELBROT
+            syncJuliaModeSelection(JuliaExplorerMode.PICK_MANDELBROT)
+        }
+        juliaModeBar.visibility = if (isJuliaExplorerActive) View.VISIBLE else View.GONE
         codeEditor.setText(preset.source)
         compileAndRun(
             source = preset.source,
@@ -397,6 +452,7 @@ class MainActivity : AppCompatActivity() {
                 if (isJuliaExplorerActive && parsedC == null) {
                     isJuliaExplorerActive = false
                 }
+                juliaModeBar.visibility = if (isJuliaExplorerActive) View.VISIBLE else View.GONE
                 if (isJuliaExplorerActive && parsedC != null) {
                     if (resetJuliaSilhouette || syncJuliaCFromSource) {
                         surfaceView.setJuliaExplorer(
@@ -404,8 +460,10 @@ class MainActivity : AppCompatActivity() {
                             initialCX = parsedC.first,
                             initialCY = parsedC.second,
                             resetSilhouette = resetJuliaSilhouette,
+                            resetJuliaViewport = resetJuliaSilhouette,
                         )
                     }
+                    surfaceView.setJuliaExplorerMode(currentJuliaExplorerMode)
                 } else {
                     surfaceView.setJuliaExplorer(enabled = false)
                 }
@@ -432,8 +490,8 @@ class MainActivity : AppCompatActivity() {
     private fun syncJuliaCoordinateToEditor(cx: Double, cy: Double) {
         val current = codeEditor.text.toString()
         val decimals = when {
-            lastJuliaSpanY < 1e-7 -> 9
-            lastJuliaSpanY < 1e-4 -> 7
+            lastMandelSpanY < 1e-7 -> 9
+            lastMandelSpanY < 1e-4 -> 7
             else -> 4
         }
         val cxStr = String.format(Locale.US, "%.${decimals}f", cx)
@@ -461,19 +519,22 @@ class MainActivity : AppCompatActivity() {
     private fun updateHud(stats: GpuStats) {
         activePrecisionLabel = stats.precisionMode.label
         if (stats.isJuliaExplorer) {
-            lastJuliaSpanY = stats.spanY
+            if (stats.juliaExplorerMode == JuliaExplorerMode.PICK_MANDELBROT) {
+                lastMandelSpanY = stats.spanY
+            }
             val decimals = when {
-                stats.spanY < 1e-7 -> 8
-                stats.spanY < 1e-4 -> 6
+                lastMandelSpanY < 1e-7 -> 8
+                lastMandelSpanY < 1e-4 -> 6
                 else -> 4
             }
             val cFmt = "%.${decimals}f"
             val cxStr = String.format(Locale.US, cFmt, stats.juliaCX)
             val cyStr = String.format(Locale.US, cFmt, stats.juliaCY)
+            val tag = if (stats.juliaExplorerMode == JuliaExplorerMode.ZOOM_JULIA) "Julia" else "Pick"
             val line2 = if (decimals <= 4) {
-                String.format(Locale.US, "c=(%s, %s) • %.1fms/f", cxStr, cyStr, stats.frameTimeMs)
+                String.format(Locale.US, "%s c=(%s, %s) • %.1fms/f", tag, cxStr, cyStr, stats.frameTimeMs)
             } else {
-                "c=($cxStr, $cyStr)"
+                "$tag c=($cxStr, $cyStr)"
             }
             gpuHudText.text = String.format(
                 Locale.US,
@@ -523,16 +584,23 @@ class MainActivity : AppCompatActivity() {
         val shader = when {
             compiled == null -> "// Compile a Floop program first."
             isJuliaExplorerActive -> {
-                val pass1 = JuliaExplorerShaders.buildJuliaFragmentShader(
-                    compiled.palette,
-                    compiled.maxIterations,
-                )
-                val pass2 = if (activePrecisionLabel == "DF64") {
+                val pass1 = if (currentJuliaExplorerMode == JuliaExplorerMode.ZOOM_JULIA && activePrecisionLabel == "DF64") {
+                    JuliaExplorerShaders.buildJuliaDf64FragmentShader(
+                        compiled.palette,
+                        compiled.maxIterations,
+                    )
+                } else {
+                    JuliaExplorerShaders.buildJuliaFragmentShader(
+                        compiled.palette,
+                        compiled.maxIterations,
+                    )
+                }
+                val pass2 = if (activePrecisionLabel == "DF64" && currentJuliaExplorerMode == JuliaExplorerMode.PICK_MANDELBROT) {
                     JuliaExplorerShaders.buildMandelbrotSilhouetteDf64Shader()
                 } else {
                     JuliaExplorerShaders.buildMandelbrotSilhouetteFp32Shader()
                 }
-                "// === PASS 1: Julia Set (reset viewport) ===\n$pass1\n// === PASS 2: Mandelbrot Silhouette ($activePrecisionLabel) ===\n$pass2"
+                "// === PASS 1: Julia Set ($activePrecisionLabel) ===\n$pass1\n// === PASS 2: Mandelbrot Silhouette ===\n$pass2"
             }
             activePrecisionLabel == "DF64" -> compiled.fragmentShaderDf64
             else -> compiled.fragmentShader

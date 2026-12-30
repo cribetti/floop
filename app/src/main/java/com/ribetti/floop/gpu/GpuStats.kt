@@ -20,6 +20,11 @@ object PrecisionPolicy {
     }
 }
 
+enum class JuliaExplorerMode {
+    PICK_MANDELBROT,
+    ZOOM_JULIA,
+}
+
 data class GpuStats(
     val gpuRenderer: String = "",
     val glVersion: String = "",
@@ -31,6 +36,7 @@ data class GpuStats(
     val spanY: Double = 2.6,
     val zoomMultiplier: Double = 1.0,
     val isJuliaExplorer: Boolean = false,
+    val juliaExplorerMode: JuliaExplorerMode = JuliaExplorerMode.PICK_MANDELBROT,
     val juliaCX: Double = -0.7269,
     val juliaCY: Double = 0.1889,
 )

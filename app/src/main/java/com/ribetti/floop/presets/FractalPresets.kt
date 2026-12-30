@@ -1,5 +1,7 @@
 package com.ribetti.floop.presets
 
+import com.ribetti.floop.lang.FloopStdlib.DEFAULT_ITERATIONS
+
 data class FractalPreset(
     val id: String,
     val title: String,
@@ -12,21 +14,10 @@ object FractalPresets {
         FractalPreset(
             id = "mandelbrot",
             title = "Mandelbrot",
-            subtitle = "mandelbrot(128)",
+            subtitle = "mandelbrot($DEFAULT_ITERATIONS)",
             source = """
                 # Mandelbrot Set — built-in stdlib call
-                mandelbrot(128)
-                palette inferno
-            """.trimIndent(),
-        ),
-        FractalPreset(
-            id = "mandelbrot_deep",
-            title = "Deep Zoom",
-            subtitle = "DF64 @ 100,000x",
-            source = """
-                # Seahorse Valley @ ~100,000x (Auto DF64 — pinch out to switch back to FP32!)
-                view -0.74364388703715 0.13182590420533 0.000025
-                mandelbrot(384)
+                mandelbrot($DEFAULT_ITERATIONS)
                 palette inferno
             """.trimIndent(),
         ),
@@ -36,7 +27,7 @@ object FractalPresets {
             subtitle = "touch Mandelbrot silhouette",
             source = """
                 # Julia Explorer — touch or drag on the Mandelbrot silhouette to pick c; pinch to zoom silhouette
-                julia((-0.7269, 0.1889), 128)
+                julia((-0.7269, 0.1889), $DEFAULT_ITERATIONS)
                 palette ocean
             """.trimIndent(),
         ),
@@ -57,7 +48,7 @@ object FractalPresets {
             subtitle = "douady_rabbit()",
             source = """
                 # Douady's Rabbit (The Beauty of Fractals, Map 34)
-                douady_rabbit(128)
+                douady_rabbit($DEFAULT_ITERATIONS)
                 palette gold
             """.trimIndent(),
         ),
@@ -67,7 +58,7 @@ object FractalPresets {
             subtitle = "san_marco()",
             source = """
                 # San Marco Basilica Julia Set (The Beauty of Fractals, Map 32)
-                san_marco(128)
+                san_marco($DEFAULT_ITERATIONS)
                 palette ocean
             """.trimIndent(),
         ),
@@ -87,17 +78,17 @@ object FractalPresets {
             subtitle = "dendrite()",
             source = """
                 # Misiurewicz Dendrite c = i (The Beauty of Fractals, Map 35)
-                dendrite(128)
+                dendrite($DEFAULT_ITERATIONS)
                 palette ice
             """.trimIndent(),
         ),
         FractalPreset(
             id = "logistic",
             title = "Verhulst",
-            subtitle = "logistic(128)",
+            subtitle = "logistic($DEFAULT_ITERATIONS)",
             source = """
                 # Complex Verhulst / Logistic Map (The Beauty of Fractals, Ch. 2)
-                logistic(128)
+                logistic($DEFAULT_ITERATIONS)
                 palette fire
             """.trimIndent(),
         ),
@@ -227,17 +218,17 @@ object FractalPresets {
             subtitle = "barnsley()",
             source = """
                 # Barnsley Piecewise Complex Map
-                barnsley((0.6, 1.2), 128)
+                barnsley((0.6, 1.2), $DEFAULT_ITERATIONS)
                 palette ice
             """.trimIndent(),
         ),
         FractalPreset(
             id = "spider",
             title = "Spider",
-            subtitle = "spider(128)",
+            subtitle = "spider($DEFAULT_ITERATIONS)",
             source = """
                 # Spider Coupled Complex Iteration
-                spider(128)
+                spider($DEFAULT_ITERATIONS)
                 palette sunset
             """.trimIndent(),
         ),
@@ -334,30 +325,30 @@ object FractalPresets {
         FractalPreset(
             id = "burning_ship",
             title = "Burning Ship",
-            subtitle = "burning_ship(128)",
+            subtitle = "burning_ship($DEFAULT_ITERATIONS)",
             source = """
                 # Burning Ship Fractal
-                burning_ship(128)
+                burning_ship($DEFAULT_ITERATIONS)
                 palette fire
             """.trimIndent(),
         ),
         FractalPreset(
             id = "tricorn",
             title = "Tricorn",
-            subtitle = "tricorn(128)",
+            subtitle = "tricorn($DEFAULT_ITERATIONS)",
             source = """
                 # Tricorn (Mandelbar)
-                tricorn(128)
+                tricorn($DEFAULT_ITERATIONS)
                 palette plasma
             """.trimIndent(),
         ),
         FractalPreset(
             id = "celtic",
             title = "Celtic",
-            subtitle = "celtic(128)",
+            subtitle = "celtic($DEFAULT_ITERATIONS)",
             source = """
                 # Celtic Fractal
-                celtic(128)
+                celtic($DEFAULT_ITERATIONS)
                 palette ocean
             """.trimIndent(),
         ),
@@ -367,7 +358,7 @@ object FractalPresets {
             subtitle = "phoenix()",
             source = """
                 # Phoenix Fractal
-                phoenix((0.5667, 0.0), (-0.5, 0.0), 128)
+                phoenix((0.5667, 0.0), (-0.5, 0.0), $DEFAULT_ITERATIONS)
                 palette sunset
             """.trimIndent(),
         ),
@@ -384,10 +375,10 @@ object FractalPresets {
         FractalPreset(
             id = "multibrot",
             title = "Multibrot z^4",
-            subtitle = "multibrot(4, 128)",
+            subtitle = "multibrot(4, $DEFAULT_ITERATIONS)",
             source = """
                 # Generalized Multibrot (z = z^4 + p)
-                multibrot(4, 128)
+                multibrot(4, $DEFAULT_ITERATIONS)
                 palette plasma
             """.trimIndent(),
         ),

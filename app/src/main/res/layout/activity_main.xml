@@ -75,7 +75,7 @@
             app:cornerRadius="18dp" />
     </LinearLayout>
 
-    <!-- Floating Bottom Bars (Palette Strip + Fractal Strip, hidden when editor is open) -->
+    <!-- Floating Bottom Bars (Julia Mode Strip + Palette Strip + Fractal Strip, hidden when editor is open) -->
     <LinearLayout
         android:id="@+id/bottomPresetBar"
         android:layout_width="match_parent"
@@ -84,6 +84,28 @@
         android:orientation="vertical"
         android:paddingHorizontal="10dp"
         android:paddingBottom="12dp">
+
+        <!-- Julia Explorer Mode Strip (Pick c on Mandelbrot Silhouette vs Zoom Julia Set) -->
+        <LinearLayout
+            android:id="@+id/juliaModeBar"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginBottom="6dp"
+            android:background="@drawable/bg_glass_pill"
+            android:orientation="horizontal"
+            android:paddingHorizontal="8dp"
+            android:paddingVertical="3dp"
+            android:visibility="gone">
+
+            <com.google.android.material.chip.ChipGroup
+                android:id="@+id/juliaModeChipGroup"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                app:selectionRequired="true"
+                app:singleLine="true"
+                app:singleSelection="true" />
+        </LinearLayout>
 
         <!-- Color Palette Strip (right above the fractal preset bar) -->
         <HorizontalScrollView

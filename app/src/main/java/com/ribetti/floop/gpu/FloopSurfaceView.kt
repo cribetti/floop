@@ -17,10 +17,12 @@ import kotlin.math.hypot
  * - Single-finger drag pans, two-finger pinch zooms, single-tap toggles HUD, double-tap resets.
  *
  * Julia Explorer mode (`juliaExplorerEnabled = true`):
- * - Single-finger touch/drag samples `c` from the Mandelbrot silhouette viewport at 120 FPS
- *   while keeping the Julia set itself rendered at its reset viewport `(0, 0)` / `spanY = 2.8`.
- * - Two-finger pinch + drag zooms and pans the Mandelbrot silhouette overlay.
- * - Double-tap resets both the Mandelbrot silhouette viewport and `c` back to defaults.
+ * - [JuliaExplorerMode.PICK_MANDELBROT]: Single-finger touch/drag samples `c` from the
+ *   Mandelbrot silhouette viewport (resetting the Julia viewport when a new `c` is picked),
+ *   and two-finger pinch + drag zooms and pans the Mandelbrot silhouette overlay.
+ * - [JuliaExplorerMode.ZOOM_JULIA]: Single-finger drag pans and two-finger pinch zooms
+ *   directly inside the active Julia set's own viewport (without altering `c` or the
+ *   Mandelbrot silhouette viewport).
  */
 class FloopSurfaceView @JvmOverloads constructor(
     context: Context,
@@ -33,11 +35,13 @@ class FloopSurfaceView @JvmOverloads constructor(
     private var isDragging = false
 
     private var juliaExplorerEnabled = false
+    private var juliaExplorerMode = JuliaExplorerMode.PICK_MANDELBROT
     private var downX = 0f
     private var downY = 0f
     private var hadMultiTouch = false
     private var juliaSelectionStarted = false
     private var doubleTapJustHandled = false
+    private var tapStartedInPickerMode = false
     private var prevScaleFocusX = 0f
     private var prevScaleFocusY = 0f
 
@@ -56,28 +60,34 @@ class FloopSurfaceView @JvmOverloads constructor(
             override fun onScale(detector: ScaleGestureDetector): Boolean {
                 if (!::gpuRenderer.isInitialized) return false
                 if (juliaExplorerEnabled) {
-                    val dx = detector.focusX - prevScaleFocusX
-                    val dy = detector.focusY - prevScaleFocusY
-                    prevScaleFocusX = detector.focusX
-                    prevScaleFocusY = detector.focusY
-                    if (dx != 0f || dy != 0f) {
-                        gpuRenderer.panSilhouettePixels(dx, dy)
+                    if (juliaExplorerMode == JuliaExplorerMode.ZOOM_JULIA) {
+                        gpuRenderer.zoomJuliaAtPixel(detector.focusX, detector.focusY, detector.scaleFactor)
+                    } else {
+                        val dx = detector.focusX - prevScaleFocusX
+                        val dy = detector.focusY - prevScaleFocusY
+                        prevScaleFocusX = detector.focusX
+                        prevScaleFocusY = detector.focusY
+                        if ((dx != 0f) || (dy != 0f)) {
+                            gpuRenderer.panSilhouettePixels(dx, dy)
+                        }
+                        gpuRenderer.zoomSilhouetteAtPixel(detector.focusX, detector.focusY, detector.scaleFactor)
                     }
-                    gpuRenderer.zoomSilhouetteAtPixel(detector.focusX, detector.focusY, detector.scaleFactor)
                 } else {
                     gpuRenderer.zoomAtPixel(detector.focusX, detector.focusY, detector.scaleFactor)
                 }
                 requestRender()
                 return true
             }
-        }
+        },
     )
 
     private val gestureDetector = GestureDetector(
         context,
         object : GestureDetector.SimpleOnGestureListener() {
             override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
-                onSingleTap?.invoke()
+                if (!tapStartedInPickerMode) {
+                    onSingleTap?.invoke()
+                }
                 return true
             }
 
@@ -86,7 +96,7 @@ class FloopSurfaceView @JvmOverloads constructor(
                 resetCamera()
                 return true
             }
-        }
+        },
     )
 
     fun initialize(
@@ -112,6 +122,7 @@ class FloopSurfaceView @JvmOverloads constructor(
         initialCX: Double = FloopGpuRenderer.DEFAULT_JULIA_CX,
         initialCY: Double = FloopGpuRenderer.DEFAULT_JULIA_CY,
         resetSilhouette: Boolean = true,
+        resetJuliaViewport: Boolean = true,
     ) {
         juliaExplorerEnabled = enabled
         if (::gpuRenderer.isInitialized) {
@@ -120,7 +131,16 @@ class FloopSurfaceView @JvmOverloads constructor(
                 initialCX = initialCX,
                 initialCY = initialCY,
                 resetSilhouette = resetSilhouette,
+                resetJuliaViewport = resetJuliaViewport,
             )
+            requestRender()
+        }
+    }
+
+    fun setJuliaExplorerMode(mode: JuliaExplorerMode) {
+        juliaExplorerMode = mode
+        if (::gpuRenderer.isInitialized) {
+            gpuRenderer.setJuliaExplorerMode(mode)
             requestRender()
         }
     }
@@ -140,7 +160,7 @@ class FloopSurfaceView @JvmOverloads constructor(
         if (!::gpuRenderer.isInitialized) return
         gpuRenderer.resetView()
         requestRender()
-        if (juliaExplorerEnabled) {
+        if (juliaExplorerEnabled && juliaExplorerMode == JuliaExplorerMode.PICK_MANDELBROT) {
             val (cx, cy) = gpuRenderer.getCurrentJuliaC()
             onJuliaCCommitted?.invoke(cx, cy)
         }
@@ -154,11 +174,15 @@ class FloopSurfaceView @JvmOverloads constructor(
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            tapStartedInPickerMode =
+                juliaExplorerEnabled && (juliaExplorerMode == JuliaExplorerMode.PICK_MANDELBROT)
+        }
         scaleDetector.onTouchEvent(event)
         gestureDetector.onTouchEvent(event)
 
-        if (juliaExplorerEnabled) {
-            return handleJuliaExplorerTouch(event)
+        if (juliaExplorerEnabled && (juliaExplorerMode == JuliaExplorerMode.PICK_MANDELBROT)) {
+            return handleJuliaPickerTouch(event)
         }
 
         when (event.actionMasked) {
@@ -174,7 +198,11 @@ class FloopSurfaceView @JvmOverloads constructor(
                     lastTouchX = event.x
                     lastTouchY = event.y
                     if (::gpuRenderer.isInitialized) {
-                        gpuRenderer.panPixels(dx, dy)
+                        if (juliaExplorerEnabled) {
+                            gpuRenderer.panJuliaPixels(dx, dy)
+                        } else {
+                            gpuRenderer.panPixels(dx, dy)
+                        }
                         requestRender()
                     }
                 } else {
@@ -189,7 +217,7 @@ class FloopSurfaceView @JvmOverloads constructor(
         return true
     }
 
-    private fun handleJuliaExplorerTouch(event: MotionEvent): Boolean {
+    private fun handleJuliaPickerTouch(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = event.x

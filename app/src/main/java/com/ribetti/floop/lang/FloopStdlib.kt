@@ -8,6 +8,8 @@ package com.ribetti.floop.lang
  */
 object FloopStdlib {
 
+    const val DEFAULT_ITERATIONS: Int = 256
+
     val SOURCE: String = """
         # --- Complex Math Helpers ---
         fn cexp(w) = exp(w.x) * (cos(w.y), sin(w.y))
@@ -17,7 +19,7 @@ object FloopStdlib {
         fn circle_invert(w, r = 1.0) = w * (r * r / max(dot(w, w), 0.000001))
 
         # --- Escape-Time & Complex Dynamical Fractals ---
-        fn mandelbrot(iter = 128, bailout = 2) {
+        fn mandelbrot(iter = $DEFAULT_ITERATIONS, bailout = 2) {
             view -0.5 0.0 2.6
             z = (0, 0)
             repeat iter {
@@ -27,7 +29,7 @@ object FloopStdlib {
             palette inferno
         }
 
-        fn multibrot(power = 3, iter = 128, bailout = 2) {
+        fn multibrot(power = 3, iter = $DEFAULT_ITERATIONS, bailout = 2) {
             view 0.0 0.0 2.8
             z = (0, 0)
             repeat iter {
@@ -37,7 +39,7 @@ object FloopStdlib {
             palette plasma
         }
 
-        fn julia(c = (-0.7269, 0.1889), iter = 128, bailout = 2) {
+        fn julia(c = (-0.7269, 0.1889), iter = $DEFAULT_ITERATIONS, bailout = 2) {
             view 0.0 0.0 2.8
             repeat iter {
                 z = z^2 + c
@@ -46,7 +48,7 @@ object FloopStdlib {
             palette ocean
         }
 
-        fn burning_ship(iter = 128, bailout = 2) {
+        fn burning_ship(iter = $DEFAULT_ITERATIONS, bailout = 2) {
             view -0.45 -0.5 3.2
             z = (0, 0)
             repeat iter {
@@ -57,7 +59,7 @@ object FloopStdlib {
             palette fire
         }
 
-        fn tricorn(iter = 128, bailout = 2) {
+        fn tricorn(iter = $DEFAULT_ITERATIONS, bailout = 2) {
             view -0.25 0.0 3.0
             z = (0, 0)
             repeat iter {
@@ -67,7 +69,7 @@ object FloopStdlib {
             palette plasma
         }
 
-        fn celtic(iter = 128, bailout = 2) {
+        fn celtic(iter = $DEFAULT_ITERATIONS, bailout = 2) {
             view -0.4 0.0 2.8
             z = (0, 0)
             repeat iter {
@@ -89,7 +91,7 @@ object FloopStdlib {
             palette neon
         }
 
-        fn phoenix(c = (0.5667, 0.0), q = (-0.5, 0.0), iter = 128) {
+        fn phoenix(c = (0.5667, 0.0), q = (-0.5, 0.0), iter = $DEFAULT_ITERATIONS) {
             view 0.0 0.0 3.0
             z = (z.y, z.x)
             prev = (0, 0)
@@ -103,12 +105,12 @@ object FloopStdlib {
         }
 
         # --- "The Beauty of Fractals" Classics (Peitgen & Richter) ---
-        fn douady_rabbit(iter = 128) {
+        fn douady_rabbit(iter = $DEFAULT_ITERATIONS) {
             julia((-0.122561, 0.744862), iter)
             palette gold
         }
 
-        fn san_marco(iter = 128) {
+        fn san_marco(iter = $DEFAULT_ITERATIONS) {
             julia((-0.75, 0.0), iter)
             palette ocean
         }
@@ -118,12 +120,12 @@ object FloopStdlib {
             palette sunset
         }
 
-        fn dendrite(iter = 128) {
+        fn dendrite(iter = $DEFAULT_ITERATIONS) {
             julia((0.0, 1.0), iter)
             palette ice
         }
 
-        fn logistic(iter = 128, bailout = 4) {
+        fn logistic(iter = $DEFAULT_ITERATIONS, bailout = 4) {
             view 1.0 0.0 6.2
             z = (0.5, 0)
             repeat iter {
@@ -287,7 +289,7 @@ object FloopStdlib {
             palette fire
         }
 
-        fn barnsley(c = (0.6, 1.2), iter = 128, bailout = 4) {
+        fn barnsley(c = (0.6, 1.2), iter = $DEFAULT_ITERATIONS, bailout = 4) {
             view 0.0 0.0 3.6
             repeat iter {
                 if z.x >= 0 {
@@ -300,7 +302,7 @@ object FloopStdlib {
             palette ice
         }
 
-        fn spider(iter = 128, bailout = 2) {
+        fn spider(iter = $DEFAULT_ITERATIONS, bailout = 2) {
             view -0.4 0.0 3.6
             w = p
             repeat iter {

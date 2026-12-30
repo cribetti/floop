@@ -280,10 +280,6 @@ vec2 _twoProd(float a, float b) {
     return vec2(p, err);
 }
 
-vec2 _dfAdd(vec2 a, float b) {
-    return _twoSum(a.x, b);
-}
-
 vec2 _dfAdd(vec2 a, vec2 b) {
     vec2 s = _twoSum(a.x, b.x);
     vec2 t = _twoSum(a.y, b.y);
