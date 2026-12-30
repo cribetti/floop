@@ -5,31 +5,31 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Main Mandelbrot cardioid (~10% enlarged, left tip anchored at x=18) -->
+    <!-- Main Mandelbrot cardioid (left tip anchored at x=18, right lobes at x=81.3) -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M82.8,54.0L83.1,53.9L83.8,53.6L84.8,52.7L85.8,51.0L86.4,48.7L86.2,45.8L85.1,42.6L82.8,39.6L79.4,37.1L75.2,35.6L70.4,35.4L65.4,36.6L60.9,39.3L57.2,43.4L54.8,48.4L54.0,54.0L54.8,59.6L57.2,64.6L60.9,68.7L65.4,71.4L70.4,72.6L75.2,72.4L79.4,70.9L82.8,68.4L85.1,65.4L86.2,62.2L86.4,59.3L85.8,57.0L84.8,55.3L83.8,54.4L83.1,54.1Z" />
+        android:pathData="M78.0,54.0L78.3,54.0L78.9,53.6L79.9,52.8L80.8,51.2L81.3,49.1L81.1,46.4L80.1,43.5L78.0,40.7L74.9,38.4L70.9,37.0L66.5,36.8L61.9,37.9L57.7,40.4L54.3,44.2L52.1,48.8L51.3,54.0L52.1,59.2L54.3,63.8L57.7,67.6L61.9,70.1L66.5,71.2L70.9,71.0L74.9,69.6L78.0,67.3L80.1,64.5L81.1,61.6L81.3,58.9L80.8,56.8L79.9,55.2L78.9,54.4L78.3,54.0Z" />
 
     <!-- Period-2 bulb -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M39.6,54.0A7.2,7.2 0 1,0 54.0,54.0A7.2,7.2 0 1,0 39.6,54.0Z" />
+        android:pathData="M38.0,54.0A6.7,6.7 0 1,0 51.3,54.0A6.7,6.7 0 1,0 38.0,54.0Z" />
 
     <!-- Top & bottom period-3 bulbs -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M69.3,32.6A2.7,2.7 0 1,0 74.7,32.6A2.7,2.7 0 1,0 69.3,32.6Z" />
+        android:pathData="M65.5,34.2A2.5,2.5 0 1,0 70.5,34.2A2.5,2.5 0 1,0 65.5,34.2Z" />
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M69.3,75.4A2.7,2.7 0 1,0 74.7,75.4A2.7,2.7 0 1,0 69.3,75.4Z" />
+        android:pathData="M65.5,73.8A2.5,2.5 0 1,0 70.5,73.8A2.5,2.5 0 1,0 65.5,73.8Z" />
 
     <!-- Period-4 bulb + western spike -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M36.0,54.0A1.9,1.9 0 1,0 39.7,54.0A1.9,1.9 0 1,0 36.0,54.0Z" />
+        android:pathData="M34.7,54.0A1.7,1.7 0 1,0 38.1,54.0A1.7,1.7 0 1,0 34.7,54.0Z" />
     <path
         android:fillColor="#00000000"
-        android:pathData="M18.0,54.0L36.5,54.0"
+        android:pathData="M18.0,54.0L35.2,54.0"
         android:strokeWidth="1.2"
         android:strokeColor="#FFFFFF"
         android:strokeLineCap="round" />
