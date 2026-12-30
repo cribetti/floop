@@ -22,8 +22,10 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
 import com.ribetti.floop.R
+import com.ribetti.floop.gpu.FloopGpuRenderer
 import com.ribetti.floop.gpu.FloopSurfaceView
 import com.ribetti.floop.gpu.GpuStats
+import com.ribetti.floop.gpu.JuliaExplorerShaders
 import com.ribetti.floop.lang.CompileResult
 import com.ribetti.floop.lang.CompiledProgram
 import com.ribetti.floop.lang.FloopCompiler
@@ -50,6 +52,12 @@ class MainActivity : AppCompatActivity() {
     private var lastCompiled: CompiledProgram? = null
     private var editorVisible = false
     private var hudVisible = true
+    private var isJuliaExplorerActive = false
+    private var lastJuliaSpanY = FloopGpuRenderer.MANDEL_DEFAULT_SPAN_Y
+
+    private val juliaCallRegex = Regex(
+        """^([ \t]*julia\s*\(\s*\(\s*)([-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)\s*,\s*([-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)(\s*\).*)$"""
+    )
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -75,11 +83,16 @@ class MainActivity : AppCompatActivity() {
         surfaceView.initialize(
             onStatsUpdated = ::updateHud,
             onGpuError = ::showError,
-            onSingleTapCanvas = ::toggleHudVisibility,
+            onSingleTapCanvas = ::handleCanvasSingleTap,
+            onJuliaCCommitted = ::syncJuliaCoordinateToEditor,
         )
 
         findViewById<MaterialButton>(R.id.runGpuButton).setOnClickListener {
-            compileAndRun(codeEditor.text.toString(), resetCamera = false)
+            compileAndRun(
+                source = codeEditor.text.toString(),
+                resetCamera = false,
+                syncJuliaCFromSource = true,
+            )
         }
         findViewById<MaterialButton>(R.id.resetViewButton).setOnClickListener {
             surfaceView.resetCamera()
@@ -190,6 +203,17 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
+    private fun handleCanvasSingleTap() {
+        if (editorVisible) {
+            setEditorVisible(false)
+            return
+        }
+        if (isJuliaExplorerActive) {
+            return
+        }
+        toggleHudVisibility()
+    }
+
     private fun toggleHudVisibility() {
         if (editorVisible) {
             setEditorVisible(false)
@@ -277,7 +301,12 @@ class MainActivity : AppCompatActivity() {
     private fun selectPalette(palette: PaletteKind) {
         val updatedSource = applyPaletteToSource(codeEditor.text.toString(), palette)
         codeEditor.setText(updatedSource)
-        compileAndRun(updatedSource, resetCamera = false)
+        compileAndRun(
+            source = updatedSource,
+            resetCamera = false,
+            resetJuliaSilhouette = false,
+            syncJuliaCFromSource = false,
+        )
     }
 
     private fun applyPaletteToSource(source: String, palette: PaletteKind): String {
@@ -343,16 +372,43 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun selectPreset(preset: FractalPreset) {
+        isJuliaExplorerActive = (preset.id == "julia")
         codeEditor.setText(preset.source)
-        compileAndRun(preset.source, resetCamera = true)
+        compileAndRun(
+            source = preset.source,
+            resetCamera = true,
+            resetJuliaSilhouette = true,
+            syncJuliaCFromSource = true,
+        )
     }
 
-    private fun compileAndRun(source: String, resetCamera: Boolean) {
+    private fun compileAndRun(
+        source: String,
+        resetCamera: Boolean,
+        resetJuliaSilhouette: Boolean = false,
+        syncJuliaCFromSource: Boolean = false,
+    ) {
         when (val result = FloopCompiler.compile(source)) {
             is CompileResult.Success -> {
                 hideError()
                 lastCompiled = result.program
                 syncPaletteSelection(result.program.palette)
+                val parsedC = parseJuliaCallC(source)
+                if (isJuliaExplorerActive && parsedC == null) {
+                    isJuliaExplorerActive = false
+                }
+                if (isJuliaExplorerActive && parsedC != null) {
+                    if (resetJuliaSilhouette || syncJuliaCFromSource) {
+                        surfaceView.setJuliaExplorer(
+                            enabled = true,
+                            initialCX = parsedC.first,
+                            initialCY = parsedC.second,
+                            resetSilhouette = resetJuliaSilhouette,
+                        )
+                    }
+                } else {
+                    surfaceView.setJuliaExplorer(enabled = false)
+                }
                 surfaceView.executeProgram(result.program, resetCamera = resetCamera)
             }
             is CompileResult.Failure -> {
@@ -362,10 +418,73 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun parseJuliaCallC(source: String): Pair<Double, Double>? {
+        for (line in source.lines()) {
+            val codePart = line.substringBefore('#')
+            val match = juliaCallRegex.matchEntire(codePart) ?: continue
+            val x = match.groupValues[2].toDoubleOrNull() ?: continue
+            val y = match.groupValues[3].toDoubleOrNull() ?: continue
+            return x to y
+        }
+        return null
+    }
+
+    private fun syncJuliaCoordinateToEditor(cx: Double, cy: Double) {
+        val current = codeEditor.text.toString()
+        val decimals = when {
+            lastJuliaSpanY < 1e-7 -> 9
+            lastJuliaSpanY < 1e-4 -> 7
+            else -> 4
+        }
+        val cxStr = String.format(Locale.US, "%.${decimals}f", cx)
+        val cyStr = String.format(Locale.US, "%.${decimals}f", cy)
+        val lines = current.lines().toMutableList()
+        var changed = false
+        for (idx in lines.indices) {
+            val line = lines[idx]
+            val hashIdx = line.indexOf('#')
+            val codePart = if (hashIdx >= 0) line.substring(0, hashIdx) else line
+            val commentPart = if (hashIdx >= 0) line.substring(hashIdx) else ""
+            if (juliaCallRegex.matches(codePart)) {
+                lines[idx] = juliaCallRegex.replace(codePart, "$1$cxStr, $cyStr$4") + commentPart
+                changed = true
+                break
+            }
+        }
+        if (changed) {
+            codeEditor.setText(lines.joinToString("\n"))
+        }
+    }
+
     private var activePrecisionLabel: String = "FP32"
 
     private fun updateHud(stats: GpuStats) {
         activePrecisionLabel = stats.precisionMode.label
+        if (stats.isJuliaExplorer) {
+            lastJuliaSpanY = stats.spanY
+            val decimals = when {
+                stats.spanY < 1e-7 -> 8
+                stats.spanY < 1e-4 -> 6
+                else -> 4
+            }
+            val cFmt = "%.${decimals}f"
+            val cxStr = String.format(Locale.US, cFmt, stats.juliaCX)
+            val cyStr = String.format(Locale.US, cFmt, stats.juliaCY)
+            val line2 = if (decimals <= 4) {
+                String.format(Locale.US, "c=(%s, %s) • %.1fms/f", cxStr, cyStr, stats.frameTimeMs)
+            } else {
+                "c=($cxStr, $cyStr)"
+            }
+            gpuHudText.text = String.format(
+                Locale.US,
+                "%s • %s • %s\n%s",
+                stats.gpuRenderer.take(18),
+                stats.precisionMode.label,
+                formatZoom(stats.zoomMultiplier),
+                line2,
+            )
+            return
+        }
         val flCompileMs = (lastCompiled?.compileTimeMicros ?: 0L) / 1000f
         gpuHudText.text = String.format(
             Locale.US,
@@ -403,6 +522,18 @@ class MainActivity : AppCompatActivity() {
         val compiled = lastCompiled
         val shader = when {
             compiled == null -> "// Compile a Floop program first."
+            isJuliaExplorerActive -> {
+                val pass1 = JuliaExplorerShaders.buildJuliaFragmentShader(
+                    compiled.palette,
+                    compiled.maxIterations,
+                )
+                val pass2 = if (activePrecisionLabel == "DF64") {
+                    JuliaExplorerShaders.buildMandelbrotSilhouetteDf64Shader()
+                } else {
+                    JuliaExplorerShaders.buildMandelbrotSilhouetteFp32Shader()
+                }
+                "// === PASS 1: Julia Set (reset viewport) ===\n$pass1\n// === PASS 2: Mandelbrot Silhouette ($activePrecisionLabel) ===\n$pass2"
+            }
             activePrecisionLabel == "DF64" -> compiled.fragmentShaderDf64
             else -> compiled.fragmentShader
         }
@@ -448,6 +579,7 @@ class MainActivity : AppCompatActivity() {
 
             GESTURES:
               Tap: hide/show HUD • Drag: pan • Pinch: zoom
+              Julia preset: touch/drag c • pinch: zoom silhouette
               Double-tap: reset camera
         """.trimIndent()
         showMonospaceDialog("Floop Language & Stdlib", docs)

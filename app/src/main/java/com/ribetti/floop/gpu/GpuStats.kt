@@ -30,4 +30,7 @@ data class GpuStats(
     val centerY: Double = 0.0,
     val spanY: Double = 2.6,
     val zoomMultiplier: Double = 1.0,
+    val isJuliaExplorer: Boolean = false,
+    val juliaCX: Double = -0.7269,
+    val juliaCY: Double = 0.1889,
 )

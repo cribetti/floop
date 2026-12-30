@@ -4,6 +4,8 @@ import android.opengl.GLES30
 import android.opengl.GLSurfaceView
 import com.ribetti.floop.lang.CompiledProgram
 import com.ribetti.floop.lang.Df64GlslCompiler
+import com.ribetti.floop.lang.GlslCompiler
+import com.ribetti.floop.lang.PaletteKind
 import com.ribetti.floop.lang.ViewConfig
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -16,9 +18,11 @@ import kotlin.math.max
  * Raw OpenGL ES 3.0 GPU execution engine for compiled Floop programs with
  * Auto Hybrid FP32 <-> DF64 precision switching.
  *
- * Maintains 64-bit Double camera coordinates and caches both the native FP32 and
- * emulated 48-bit DF64 linked GPU programs so crossing the zoom threshold in either
- * direction swaps instantaneously via glUseProgram().
+ * Also supports Dual-Pass Interactive Julia Explorer mode:
+ * - Pass 1 renders the Julia set at its fixed reset viewport `(0, 0)` / `spanY = 2.8`
+ *   using a cached uniform-driven `u_juliaC` shader (120 FPS drag with zero recompile).
+ * - Pass 2 alpha-blends a zoomable Mandelbrot set silhouette (`FP32` or `DF64`)
+ *   plus an active `u_juliaC` reticle over the viewport.
  */
 class FloopGpuRenderer(
     private val onStatsUpdated: (GpuStats) -> Unit,
@@ -35,12 +39,23 @@ class FloopGpuRenderer(
         val uSpanYDf: Int,
         val uTime: Int,
         val uOne: Int,
+        val uJuliaC: Int,
+        val uJuliaCX: Int,
+        val uJuliaCY: Int,
     )
 
     private var fp32Program: LinkedProgram? = null
     private var df64Program: LinkedProgram? = null
     private var activePrecision: PrecisionMode = PrecisionMode.FP32
     private var df64CompileFailed: Boolean = false
+
+    // Cached Julia Explorer programs (kept across palette/program changes when possible)
+    private var juliaExplorerProgram: LinkedProgram? = null
+    private var juliaExplorerPalette: PaletteKind? = null
+    private var juliaExplorerIter: Int = -1
+    private var silhouetteFp32Program: LinkedProgram? = null
+    private var silhouetteDf64Program: LinkedProgram? = null
+    private var silhouetteDf64Failed: Boolean = false
 
     private var vaoHandle: Int = 0
     private var vboHandle: Int = 0
@@ -61,6 +76,15 @@ class FloopGpuRenderer(
     private var centerY: Double = 0.0
     private var spanY: Double = 2.6
 
+    // Julia Explorer state
+    private var juliaExplorerEnabled: Boolean = false
+    private var juliaCX: Double = DEFAULT_JULIA_CX
+    private var juliaCY: Double = DEFAULT_JULIA_CY
+    private var mandelCenterX: Double = MANDEL_DEFAULT_CENTER_X
+    private var mandelCenterY: Double = MANDEL_DEFAULT_CENTER_Y
+    private var mandelSpanY: Double = MANDEL_DEFAULT_SPAN_Y
+    private var statsDirty: Boolean = false
+
     private var lastStatsReportNs: Long = 0L
 
     fun loadProgram(compiled: CompiledProgram, resetCamera: Boolean = true) {
@@ -72,14 +96,95 @@ class FloopGpuRenderer(
                 centerY = compiled.viewConfig.centerY
                 spanY = compiled.viewConfig.spanY
             }
+            statsDirty = true
+        }
+    }
+
+    fun setJuliaExplorer(
+        enabled: Boolean,
+        initialCX: Double = DEFAULT_JULIA_CX,
+        initialCY: Double = DEFAULT_JULIA_CY,
+        resetSilhouette: Boolean = true,
+    ) {
+        synchronized(lock) {
+            juliaExplorerEnabled = enabled
+            if (enabled) {
+                juliaCX = initialCX
+                juliaCY = initialCY
+                if (resetSilhouette) {
+                    mandelCenterX = MANDEL_DEFAULT_CENTER_X
+                    mandelCenterY = MANDEL_DEFAULT_CENTER_Y
+                    mandelSpanY = MANDEL_DEFAULT_SPAN_Y
+                }
+            }
+            statsDirty = true
+        }
+    }
+
+    fun getCurrentJuliaC(): Pair<Double, Double> = synchronized(lock) {
+        juliaCX to juliaCY
+    }
+
+    fun selectJuliaAtPixel(touchX: Float, touchY: Float): Pair<Double, Double> {
+        synchronized(lock) {
+            val w = max(surfaceWidth, 1).toDouble()
+            val h = max(surfaceHeight, 1).toDouble()
+            val minDim = minOf(w, h)
+            val glY = h - touchY.toDouble()
+            val uvX = (touchX.toDouble() - 0.5 * w) / minDim
+            val uvY = (glY - 0.5 * h) / minDim
+
+            juliaCX = mandelCenterX + uvX * mandelSpanY
+            juliaCY = mandelCenterY + uvY * mandelSpanY
+            statsDirty = true
+            return juliaCX to juliaCY
+        }
+    }
+
+    fun panSilhouettePixels(dx: Float, dy: Float) {
+        synchronized(lock) {
+            val minDim = max(minOf(surfaceWidth, surfaceHeight), 1).toDouble()
+            val worldPerPixel = mandelSpanY / minDim
+            mandelCenterX -= dx.toDouble() * worldPerPixel
+            mandelCenterY += dy.toDouble() * worldPerPixel
+            statsDirty = true
+        }
+    }
+
+    fun zoomSilhouetteAtPixel(focusX: Float, focusY: Float, scaleFactor: Float) {
+        if (scaleFactor <= 0f || !scaleFactor.isFinite()) return
+        synchronized(lock) {
+            val w = max(surfaceWidth, 1).toDouble()
+            val h = max(surfaceHeight, 1).toDouble()
+            val minDim = minOf(w, h)
+            val glY = h - focusY.toDouble()
+            val uvX = (focusX.toDouble() - 0.5 * w) / minDim
+            val uvY = (glY - 0.5 * h) / minDim
+
+            val worldBeforeX = mandelCenterX + uvX * mandelSpanY
+            val worldBeforeY = mandelCenterY + uvY * mandelSpanY
+
+            val nextSpanY = (mandelSpanY / scaleFactor.toDouble()).coerceIn(MIN_SPAN_Y, MAX_SPAN_Y)
+            mandelCenterX = worldBeforeX - uvX * nextSpanY
+            mandelCenterY = worldBeforeY - uvY * nextSpanY
+            mandelSpanY = nextSpanY
+            statsDirty = true
         }
     }
 
     fun resetView() {
         synchronized(lock) {
+            if (juliaExplorerEnabled) {
+                mandelCenterX = MANDEL_DEFAULT_CENTER_X
+                mandelCenterY = MANDEL_DEFAULT_CENTER_Y
+                mandelSpanY = MANDEL_DEFAULT_SPAN_Y
+                juliaCX = DEFAULT_JULIA_CX
+                juliaCY = DEFAULT_JULIA_CY
+            }
             centerX = defaultView.centerX
             centerY = defaultView.centerY
             spanY = defaultView.spanY
+            statsDirty = true
         }
     }
 
@@ -118,6 +223,17 @@ class FloopGpuRenderer(
         gpuRendererName = GLES30.glGetString(GLES30.GL_RENDERER) ?: "GPU"
         glVersionString = GLES30.glGetString(GLES30.GL_VERSION) ?: "OpenGL ES 3.0"
         startTimeNs = System.nanoTime()
+
+        // Any previous EGL context's handles are invalidated on surface recreation
+        fp32Program = null
+        df64Program = null
+        juliaExplorerProgram = null
+        juliaExplorerPalette = null
+        juliaExplorerIter = -1
+        silhouetteFp32Program = null
+        silhouetteDf64Program = null
+        silhouetteDf64Failed = false
+
         initFullscreenQuad()
 
         synchronized(lock) {
@@ -141,6 +257,13 @@ class FloopGpuRenderer(
         val cy: Double
         val span: Double
         val baseSpan: Double
+        val isJuliaMode: Boolean
+        val jcx: Double
+        val jcy: Double
+        val mcx: Double
+        val mcy: Double
+        val mSpan: Double
+        val forceStats: Boolean
         synchronized(lock) {
             nextToLoad = pendingProgram
             pendingProgram = null
@@ -148,36 +271,61 @@ class FloopGpuRenderer(
             cy = centerY
             span = spanY
             baseSpan = defaultView.spanY
+            isJuliaMode = juliaExplorerEnabled
+            jcx = juliaCX
+            jcy = juliaCY
+            mcx = mandelCenterX
+            mcy = mandelCenterY
+            mSpan = mandelSpanY
+            forceStats = statsDirty
+            statsDirty = false
         }
 
-        var precisionChanged = false
         if (nextToLoad != null) {
-            clearCachedPrograms()
+            clearCachedStandardPrograms()
             activeProgram = nextToLoad
             df64CompileFailed = false
-            // Pick initial precision directly from the starting view span
-            activePrecision = if (span < PrecisionPolicy.ENTER_DF64_SPAN) {
+        }
+
+        val currentCompiled = activeProgram
+        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
+
+        if (isJuliaMode && currentCompiled != null && vaoHandle != 0) {
+            drawJuliaExplorerFrame(
+                frameStartNs = frameStartNs,
+                compiled = currentCompiled,
+                forceStats = nextToLoad != null || forceStats,
+                jcx = jcx,
+                jcy = jcy,
+                mcx = mcx,
+                mcy = mcy,
+                mSpan = mSpan,
+            )
+            return
+        }
+
+        val activeSpan = span
+        var precisionChanged = false
+        if (nextToLoad != null) {
+            activePrecision = if (activeSpan < PrecisionPolicy.ENTER_DF64_SPAN) {
                 PrecisionMode.DF64
             } else {
                 PrecisionMode.FP32
             }
             precisionChanged = true
         } else {
-            val desired = PrecisionPolicy.select(activePrecision, span)
+            val desired = PrecisionPolicy.select(activePrecision, activeSpan)
             if (desired != activePrecision) {
                 activePrecision = desired
                 precisionChanged = true
             }
         }
 
-        val currentCompiled = activeProgram
         val gpuProg = if (currentCompiled != null) {
             ensureProgramForPrecision(currentCompiled, activePrecision)
         } else {
             null
         }
-
-        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
 
         if (gpuProg != null && vaoHandle != 0) {
             GLES30.glUseProgram(gpuProg.handle)
@@ -213,7 +361,7 @@ class FloopGpuRenderer(
 
         val frameMs = (System.nanoTime() - frameStartNs) / 1_000_000f
         val now = System.nanoTime()
-        if (nextToLoad != null || precisionChanged || now - lastStatsReportNs >= 65_000_000L) {
+        if (nextToLoad != null || precisionChanged || forceStats || now - lastStatsReportNs >= 65_000_000L) {
             lastStatsReportNs = now
             val reportedMode = if (gpuProg === df64Program) PrecisionMode.DF64 else PrecisionMode.FP32
             val refSpan = if (baseSpan < 0.01) 2.6 else baseSpan
@@ -228,9 +376,150 @@ class FloopGpuRenderer(
                     centerY = cy,
                     spanY = span,
                     zoomMultiplier = refSpan / max(span, MIN_SPAN_Y),
+                    isJuliaExplorer = false,
                 )
             )
         }
+    }
+
+    private fun drawJuliaExplorerFrame(
+        frameStartNs: Long,
+        compiled: CompiledProgram,
+        forceStats: Boolean,
+        jcx: Double,
+        jcy: Double,
+        mcx: Double,
+        mcy: Double,
+        mSpan: Double,
+    ) {
+        val desiredPrecision = PrecisionPolicy.select(activePrecision, mSpan)
+        val precisionChanged = desiredPrecision != activePrecision
+        activePrecision = desiredPrecision
+
+        val pass1Prog = ensureJuliaExplorerProgram(compiled)
+        val pass2Prog = ensureSilhouetteProgram(activePrecision)
+
+        // Pass 1: Julia set rendered at its reset viewport (0.0, 0.0, spanY = 2.8)
+        if (pass1Prog != null) {
+            GLES30.glUseProgram(pass1Prog.handle)
+            if (pass1Prog.uResolution >= 0) {
+                GLES30.glUniform2f(pass1Prog.uResolution, surfaceWidth.toFloat(), surfaceHeight.toFloat())
+            }
+            if (pass1Prog.uCenter >= 0) {
+                GLES30.glUniform2f(pass1Prog.uCenter, 0.0f, 0.0f)
+            }
+            if (pass1Prog.uSpanY >= 0) {
+                GLES30.glUniform1f(pass1Prog.uSpanY, JULIA_RESET_SPAN_Y)
+            }
+            if (pass1Prog.uJuliaC >= 0) {
+                GLES30.glUniform2f(pass1Prog.uJuliaC, jcx.toFloat(), jcy.toFloat())
+            }
+
+            GLES30.glBindVertexArray(vaoHandle)
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
+            GLES30.glBindVertexArray(0)
+        }
+
+        // Pass 2: Zoomable Mandelbrot silhouette + active `c` reticle overlay
+        if (pass2Prog != null) {
+            GLES30.glEnable(GLES30.GL_BLEND)
+            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+
+            GLES30.glUseProgram(pass2Prog.handle)
+            if (pass2Prog.uResolution >= 0) {
+                GLES30.glUniform2f(pass2Prog.uResolution, surfaceWidth.toFloat(), surfaceHeight.toFloat())
+            }
+            if (pass2Prog === silhouetteDf64Program) {
+                val (cxHi, cxLo) = Df64GlslCompiler.splitDouble(mcx)
+                val (cyHi, cyLo) = Df64GlslCompiler.splitDouble(mcy)
+                val (spHi, spLo) = Df64GlslCompiler.splitDouble(mSpan)
+                val (jxHi, jxLo) = Df64GlslCompiler.splitDouble(jcx)
+                val (jyHi, jyLo) = Df64GlslCompiler.splitDouble(jcy)
+                if (pass2Prog.uCenterX >= 0) GLES30.glUniform2f(pass2Prog.uCenterX, cxHi, cxLo)
+                if (pass2Prog.uCenterY >= 0) GLES30.glUniform2f(pass2Prog.uCenterY, cyHi, cyLo)
+                if (pass2Prog.uSpanYDf >= 0) GLES30.glUniform2f(pass2Prog.uSpanYDf, spHi, spLo)
+                if (pass2Prog.uJuliaCX >= 0) GLES30.glUniform2f(pass2Prog.uJuliaCX, jxHi, jxLo)
+                if (pass2Prog.uJuliaCY >= 0) GLES30.glUniform2f(pass2Prog.uJuliaCY, jyHi, jyLo)
+                if (pass2Prog.uOne >= 0) GLES30.glUniform1f(pass2Prog.uOne, 1.0f)
+            } else {
+                if (pass2Prog.uCenter >= 0) {
+                    GLES30.glUniform2f(pass2Prog.uCenter, mcx.toFloat(), mcy.toFloat())
+                }
+                if (pass2Prog.uSpanY >= 0) {
+                    GLES30.glUniform1f(pass2Prog.uSpanY, mSpan.toFloat())
+                }
+                if (pass2Prog.uJuliaC >= 0) {
+                    GLES30.glUniform2f(pass2Prog.uJuliaC, jcx.toFloat(), jcy.toFloat())
+                }
+            }
+
+            GLES30.glBindVertexArray(vaoHandle)
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
+            GLES30.glBindVertexArray(0)
+            GLES30.glDisable(GLES30.GL_BLEND)
+        }
+
+        val frameMs = (System.nanoTime() - frameStartNs) / 1_000_000f
+        val now = System.nanoTime()
+        if (forceStats || precisionChanged || now - lastStatsReportNs >= 50_000_000L) {
+            lastStatsReportNs = now
+            val reportedMode = if (pass2Prog === silhouetteDf64Program) PrecisionMode.DF64 else PrecisionMode.FP32
+            onStatsUpdated(
+                GpuStats(
+                    gpuRenderer = gpuRendererName,
+                    glVersion = glVersionString,
+                    precisionMode = reportedMode,
+                    shaderCompileMs = lastShaderCompileMs,
+                    frameTimeMs = frameMs,
+                    centerX = mcx,
+                    centerY = mcy,
+                    spanY = mSpan,
+                    zoomMultiplier = MANDEL_DEFAULT_SPAN_Y / max(mSpan, MIN_SPAN_Y),
+                    isJuliaExplorer = true,
+                    juliaCX = jcx,
+                    juliaCY = jcy,
+                )
+            )
+        }
+    }
+
+    private fun ensureJuliaExplorerProgram(compiled: CompiledProgram): LinkedProgram? {
+        val targetPalette = compiled.palette
+        val targetIter = compiled.maxIterations.coerceIn(16, 1024)
+        juliaExplorerProgram?.let { existing ->
+            if (juliaExplorerPalette == targetPalette && juliaExplorerIter == targetIter) {
+                return existing
+            }
+            GLES30.glDeleteProgram(existing.handle)
+            juliaExplorerProgram = null
+        }
+        val frag = JuliaExplorerShaders.buildJuliaFragmentShader(targetPalette, targetIter)
+        val linked = compileAndLink(GlslCompiler.FULLSCREEN_VERTEX_SHADER, frag, "JuliaExplorer")
+        if (linked != null) {
+            juliaExplorerProgram = linked
+            juliaExplorerPalette = targetPalette
+            juliaExplorerIter = targetIter
+        }
+        return linked
+    }
+
+    private fun ensureSilhouetteProgram(mode: PrecisionMode): LinkedProgram? {
+        if (mode == PrecisionMode.DF64 && !silhouetteDf64Failed) {
+            silhouetteDf64Program?.let { return it }
+            val frag = JuliaExplorerShaders.buildMandelbrotSilhouetteDf64Shader()
+            val linked = compileAndLink(GlslCompiler.FULLSCREEN_VERTEX_SHADER, frag, "SilhouetteDF64")
+            if (linked != null) {
+                silhouetteDf64Program = linked
+                return linked
+            }
+            silhouetteDf64Failed = true
+            activePrecision = PrecisionMode.FP32
+        }
+        silhouetteFp32Program?.let { return it }
+        val frag = JuliaExplorerShaders.buildMandelbrotSilhouetteFp32Shader()
+        val linked = compileAndLink(GlslCompiler.FULLSCREEN_VERTEX_SHADER, frag, "SilhouetteFP32")
+        silhouetteFp32Program = linked
+        return linked
     }
 
     private fun ensureProgramForPrecision(
@@ -329,6 +618,9 @@ class FloopGpuRenderer(
             uSpanYDf = GLES30.glGetUniformLocation(handle, "u_spanY_df"),
             uTime = GLES30.glGetUniformLocation(handle, "u_time"),
             uOne = GLES30.glGetUniformLocation(handle, "u_one"),
+            uJuliaC = GLES30.glGetUniformLocation(handle, "u_juliaC"),
+            uJuliaCX = GLES30.glGetUniformLocation(handle, "u_juliaCX"),
+            uJuliaCY = GLES30.glGetUniformLocation(handle, "u_juliaCY"),
         )
     }
 
@@ -353,15 +645,27 @@ class FloopGpuRenderer(
         return shader
     }
 
-    private fun clearCachedPrograms() {
+    private fun clearCachedStandardPrograms() {
         fp32Program?.let { GLES30.glDeleteProgram(it.handle) }
         fp32Program = null
         df64Program?.let { GLES30.glDeleteProgram(it.handle) }
         df64Program = null
     }
 
+    private fun clearCachedJuliaExplorerPrograms() {
+        juliaExplorerProgram?.let { GLES30.glDeleteProgram(it.handle) }
+        juliaExplorerProgram = null
+        juliaExplorerPalette = null
+        juliaExplorerIter = -1
+        silhouetteFp32Program?.let { GLES30.glDeleteProgram(it.handle) }
+        silhouetteFp32Program = null
+        silhouetteDf64Program?.let { GLES30.glDeleteProgram(it.handle) }
+        silhouetteDf64Program = null
+    }
+
     fun release() {
-        clearCachedPrograms()
+        clearCachedStandardPrograms()
+        clearCachedJuliaExplorerPrograms()
         if (vboHandle != 0) {
             GLES30.glDeleteBuffers(1, intArrayOf(vboHandle), 0)
             vboHandle = 0
@@ -375,5 +679,11 @@ class FloopGpuRenderer(
     companion object {
         const val MIN_SPAN_Y: Double = 1e-13
         const val MAX_SPAN_Y: Double = 200.0
+        const val DEFAULT_JULIA_CX: Double = -0.7269
+        const val DEFAULT_JULIA_CY: Double = 0.1889
+        const val MANDEL_DEFAULT_CENTER_X: Double = -0.5
+        const val MANDEL_DEFAULT_CENTER_Y: Double = 0.0
+        const val MANDEL_DEFAULT_SPAN_Y: Double = 2.6
+        const val JULIA_RESET_SPAN_Y: Float = 2.8f
     }
 }

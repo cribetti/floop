@@ -33,9 +33,9 @@ object FractalPresets {
         FractalPreset(
             id = "julia",
             title = "Julia",
-            subtitle = "julia(c, 128)",
+            subtitle = "touch Mandelbrot silhouette",
             source = """
-                # Julia Set — pass any complex constant c
+                # Julia Explorer — touch or drag on the Mandelbrot silhouette to pick c; pinch to zoom silhouette
                 julia((-0.7269, 0.1889), 128)
                 palette ocean
             """.trimIndent(),

@@ -8,11 +8,19 @@ import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import com.ribetti.floop.lang.CompiledProgram
+import kotlin.math.hypot
 
 /**
  * Interactive OpenGL ES 3.0 viewport for Floop GPU fractals.
- * Supports smooth single-finger pan, two-finger pinch-to-zoom around the gesture focus,
- * and double-tap to reset the camera to the program's `view` coordinates.
+ *
+ * Standard mode:
+ * - Single-finger drag pans, two-finger pinch zooms, single-tap toggles HUD, double-tap resets.
+ *
+ * Julia Explorer mode (`juliaExplorerEnabled = true`):
+ * - Single-finger touch/drag samples `c` from the Mandelbrot silhouette viewport at 120 FPS
+ *   while keeping the Julia set itself rendered at its reset viewport `(0, 0)` / `spanY = 2.8`.
+ * - Two-finger pinch + drag zooms and pans the Mandelbrot silhouette overlay.
+ * - Double-tap resets both the Mandelbrot silhouette viewport and `c` back to defaults.
  */
 class FloopSurfaceView @JvmOverloads constructor(
     context: Context,
@@ -24,20 +32,46 @@ class FloopSurfaceView @JvmOverloads constructor(
     private var lastTouchY = 0f
     private var isDragging = false
 
+    private var juliaExplorerEnabled = false
+    private var downX = 0f
+    private var downY = 0f
+    private var hadMultiTouch = false
+    private var juliaSelectionStarted = false
+    private var doubleTapJustHandled = false
+    private var prevScaleFocusX = 0f
+    private var prevScaleFocusY = 0f
+
+    private var onSingleTap: (() -> Unit)? = null
+    private var onJuliaCCommitted: ((Double, Double) -> Unit)? = null
+
     private val scaleDetector = ScaleGestureDetector(
         context,
         object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
+                prevScaleFocusX = detector.focusX
+                prevScaleFocusY = detector.focusY
+                return true
+            }
+
             override fun onScale(detector: ScaleGestureDetector): Boolean {
-                if (::gpuRenderer.isInitialized) {
+                if (!::gpuRenderer.isInitialized) return false
+                if (juliaExplorerEnabled) {
+                    val dx = detector.focusX - prevScaleFocusX
+                    val dy = detector.focusY - prevScaleFocusY
+                    prevScaleFocusX = detector.focusX
+                    prevScaleFocusY = detector.focusY
+                    if (dx != 0f || dy != 0f) {
+                        gpuRenderer.panSilhouettePixels(dx, dy)
+                    }
+                    gpuRenderer.zoomSilhouetteAtPixel(detector.focusX, detector.focusY, detector.scaleFactor)
+                } else {
                     gpuRenderer.zoomAtPixel(detector.focusX, detector.focusY, detector.scaleFactor)
-                    requestRender()
                 }
+                requestRender()
                 return true
             }
         }
     )
-
-    private var onSingleTap: (() -> Unit)? = null
 
     private val gestureDetector = GestureDetector(
         context,
@@ -48,6 +82,7 @@ class FloopSurfaceView @JvmOverloads constructor(
             }
 
             override fun onDoubleTap(e: MotionEvent): Boolean {
+                doubleTapJustHandled = true
                 resetCamera()
                 return true
             }
@@ -58,8 +93,10 @@ class FloopSurfaceView @JvmOverloads constructor(
         onStatsUpdated: (GpuStats) -> Unit,
         onGpuError: (String) -> Unit,
         onSingleTapCanvas: () -> Unit = {},
+        onJuliaCCommitted: (Double, Double) -> Unit = { _, _ -> },
     ) {
         onSingleTap = onSingleTapCanvas
+        this.onJuliaCCommitted = onJuliaCCommitted
         setEGLContextClientVersion(3)
         preserveEGLContextOnPause = true
         gpuRenderer = FloopGpuRenderer(
@@ -70,10 +107,32 @@ class FloopSurfaceView @JvmOverloads constructor(
         renderMode = RENDERMODE_WHEN_DIRTY
     }
 
+    fun setJuliaExplorer(
+        enabled: Boolean,
+        initialCX: Double = FloopGpuRenderer.DEFAULT_JULIA_CX,
+        initialCY: Double = FloopGpuRenderer.DEFAULT_JULIA_CY,
+        resetSilhouette: Boolean = true,
+    ) {
+        juliaExplorerEnabled = enabled
+        if (::gpuRenderer.isInitialized) {
+            gpuRenderer.setJuliaExplorer(
+                enabled = enabled,
+                initialCX = initialCX,
+                initialCY = initialCY,
+                resetSilhouette = resetSilhouette,
+            )
+            requestRender()
+        }
+    }
+
     fun executeProgram(compiled: CompiledProgram, resetCamera: Boolean = true) {
         if (!::gpuRenderer.isInitialized) return
         gpuRenderer.loadProgram(compiled, resetCamera = resetCamera)
-        renderMode = if (compiled.usesTime) RENDERMODE_CONTINUOUSLY else RENDERMODE_WHEN_DIRTY
+        renderMode = if (compiled.usesTime && !juliaExplorerEnabled) {
+            RENDERMODE_CONTINUOUSLY
+        } else {
+            RENDERMODE_WHEN_DIRTY
+        }
         requestRender()
     }
 
@@ -81,6 +140,10 @@ class FloopSurfaceView @JvmOverloads constructor(
         if (!::gpuRenderer.isInitialized) return
         gpuRenderer.resetView()
         requestRender()
+        if (juliaExplorerEnabled) {
+            val (cx, cy) = gpuRenderer.getCurrentJuliaC()
+            onJuliaCCommitted?.invoke(cx, cy)
+        }
     }
 
     fun releaseGpuResources() {
@@ -93,6 +156,10 @@ class FloopSurfaceView @JvmOverloads constructor(
     override fun onTouchEvent(event: MotionEvent): Boolean {
         scaleDetector.onTouchEvent(event)
         gestureDetector.onTouchEvent(event)
+
+        if (juliaExplorerEnabled) {
+            return handleJuliaExplorerTouch(event)
+        }
 
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -120,5 +187,53 @@ class FloopSurfaceView @JvmOverloads constructor(
             }
         }
         return true
+    }
+
+    private fun handleJuliaExplorerTouch(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = event.x
+                downY = event.y
+                hadMultiTouch = false
+                juliaSelectionStarted = false
+                doubleTapJustHandled = false
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                hadMultiTouch = true
+                juliaSelectionStarted = false
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (!hadMultiTouch && !scaleDetector.isInProgress && event.pointerCount == 1) {
+                    val movedDist = hypot((event.x - downX).toDouble(), (event.y - downY).toDouble())
+                    if (juliaSelectionStarted || movedDist > JULIA_DRAG_SLOP_PX) {
+                        juliaSelectionStarted = true
+                        if (::gpuRenderer.isInitialized) {
+                            gpuRenderer.selectJuliaAtPixel(event.x, event.y)
+                            requestRender()
+                        }
+                    }
+                }
+            }
+            MotionEvent.ACTION_UP -> {
+                if (!hadMultiTouch && !scaleDetector.isInProgress && !doubleTapJustHandled) {
+                    if (::gpuRenderer.isInitialized) {
+                        val (cx, cy) = gpuRenderer.selectJuliaAtPixel(event.x, event.y)
+                        requestRender()
+                        onJuliaCCommitted?.invoke(cx, cy)
+                    }
+                }
+                juliaSelectionStarted = false
+                doubleTapJustHandled = false
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                juliaSelectionStarted = false
+                doubleTapJustHandled = false
+            }
+        }
+        return true
+    }
+
+    companion object {
+        private const val JULIA_DRAG_SLOP_PX = 6.0
     }
 }

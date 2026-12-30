@@ -1,5 +1,6 @@
 package com.ribetti.floop.lang
 
+import com.ribetti.floop.gpu.JuliaExplorerShaders
 import com.ribetti.floop.gpu.PrecisionMode
 import com.ribetti.floop.gpu.PrecisionPolicy
 import com.ribetti.floop.presets.FractalPresets
@@ -315,5 +316,33 @@ class FloopCompilerTest {
         assertEquals(-0.74364388703715, compiled.viewConfig.centerX, 1e-14)
         assertEquals(0.13182590420533, compiled.viewConfig.centerY, 1e-14)
         assertEquals(0.000025, compiled.viewConfig.spanY, 1e-14)
+    }
+
+    @Test
+    fun juliaExplorerShadersAreValidGlsl300Es() {
+        for (palette in PaletteKind.entries) {
+            val juliaShader = JuliaExplorerShaders.buildJuliaFragmentShader(palette, 128)
+            assertTrue(juliaShader.startsWith("#version 300 es\n"))
+            assertTrue(juliaShader.contains("uniform vec2 u_juliaC;"))
+            assertTrue(juliaShader.contains("out vec4 fragColor;"))
+            assertEquals(juliaShader.count { it == '{' }, juliaShader.count { it == '}' })
+            assertEquals(juliaShader.count { it == '(' }, juliaShader.count { it == ')' })
+        }
+
+        val fp32Silhouette = JuliaExplorerShaders.buildMandelbrotSilhouetteFp32Shader()
+        assertTrue(fp32Silhouette.startsWith("#version 300 es\n"))
+        assertTrue(fp32Silhouette.contains("uniform vec2 u_juliaC;"))
+        assertTrue(fp32Silhouette.contains("out vec4 fragColor;"))
+        assertEquals(fp32Silhouette.count { it == '{' }, fp32Silhouette.count { it == '}' })
+        assertEquals(fp32Silhouette.count { it == '(' }, fp32Silhouette.count { it == ')' })
+
+        val df64Silhouette = JuliaExplorerShaders.buildMandelbrotSilhouetteDf64Shader()
+        assertTrue(df64Silhouette.startsWith("#version 300 es\n"))
+        assertTrue(df64Silhouette.contains("uniform float u_one;"))
+        assertTrue(df64Silhouette.contains("uniform vec2 u_juliaCX;"))
+        assertTrue(df64Silhouette.contains("uniform vec2 u_juliaCY;"))
+        assertTrue(df64Silhouette.contains("out vec4 fragColor;"))
+        assertEquals(df64Silhouette.count { it == '{' }, df64Silhouette.count { it == '}' })
+        assertEquals(df64Silhouette.count { it == '(' }, df64Silhouette.count { it == ')' })
     }
 }
